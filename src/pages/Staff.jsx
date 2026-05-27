@@ -32,41 +32,55 @@ export default function Staff() {
 
   async function addStaff() {
     if (!form.full_name || !form.email || !form.password) return setError('Name, email and password are required');
-    setSaving(true); setError('');
+    setSaving(true);
+    setError('');
 
-    // Create auth user
-    const { data: authData, error: authErr } = await supabase.auth.admin
-      ? { error: { message: 'Admin API not available from client' } }
-      : { error: null };
-
-    // Use signUp instead (auto-confirm trigger handles it)
-    const { data, error: signUpErr } = await supabase.auth.signUp({
-      email: form.email,
-      password: form.password,
-      options: { data: { full_name: form.full_name } }
-    });
-
-    if (signUpErr) {
-      setError(signUpErr.message.includes('already registered') ? 'Email already registered.' : signUpErr.message);
-      setSaving(false); return;
-    }
-
-    if (data?.user) {
-      // Upsert profile
-      const { error: profileErr } = await supabase.from('profiles').upsert({
-        id: data.user.id,
-        full_name: form.full_name,
-        phone: form.phone,
-        role: form.role,
-        zone: form.zone
+    try {
+      // Create auth user with email confirmation
+      const { data, error: signUpErr } = await supabase.auth.signUp({
+        email: form.email,
+        password: form.password,
+        options: {
+          data: { full_name: form.full_name },
+          emailRedirectTo: `${window.location.origin}/auth/callback`
+        }
       });
-      if (profileErr) { setError(profileErr.message); setSaving(false); return; }
-    }
 
-    setShowAdd(false);
-    setForm({ full_name: '', email: '', phone: '', password: '', role: 'delivery_boy', zone: '' });
-    loadStaff();
-    setSaving(false);
+      if (signUpErr) {
+        const errorMsg = signUpErr.message.includes('already registered')
+          ? 'Email already registered.'
+          : signUpErr.message;
+        setError(errorMsg);
+        setSaving(false);
+        return;
+      }
+
+      if (data?.user) {
+        // Create profile for the new user
+        const { error: profileErr } = await supabase.from('profiles').upsert({
+          id: data.user.id,
+          full_name: form.full_name,
+          phone: form.phone,
+          role: form.role,
+          zone: form.zone
+        });
+
+        if (profileErr) {
+          setError(`Profile creation failed: ${profileErr.message}`);
+          setSaving(false);
+          return;
+        }
+
+        setShowAdd(false);
+        setForm({ full_name: '', email: '', phone: '', password: '', role: 'delivery_boy', zone: '' });
+        loadStaff();
+        setError('');
+      }
+    } catch (err) {
+      setError(`Unexpected error: ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function updateRole(id, newRole) {
